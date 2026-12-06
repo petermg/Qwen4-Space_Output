@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Interstellar Black Hole — Classroom Simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%23000' stroke='%23ffb45e' stroke-width='2'/%3E%3Cellipse cx='16' cy='16' rx='15' ry='4' fill='none' stroke='%236fd3ff' stroke-width='1.5'/%3E%3C/svg%3E">
+<!--
+  ═══════════════════════════════════════════════════════════════════════════
+  INTERSTELLAR BLACK HOLE — Classroom Simulator
+  A single-file, offline-ready interactive black hole for kids and adults.
+
+  PHYSICS (units: G = c = 1, Schwarzschild radius rs = 1)
+   • Photons are integrated along EXACT Schwarzschild null geodesics:
+       d²x/dλ² = -3·M·h²·x / r⁵   (h = |x × v| conserved, M = 0.5, rs = 1)
+     which reproduces the correct photon sphere (1.5 rs), shadow (b_c = √27·M)
+     and Einstein-ring lensing of the background starfield.
+   • Thin accretion disk from the ISCO (3 rs) outward, Shakura–Sunyaev-like
+     temperature T ∝ r^(-3/4), Keplerian shear turbulence, Doppler beaming δ³
+     and gravitational redshift √(1 - rs/r).
+   • A test probe on a circular orbit at 6 rs shows relativistic time dilation
+     (dτ/dt = √(1 - 3M/r)).
+   • This is the Schwarzschild (non-rotating) solution. Kerr spin effects are
+     covered in the Learn tab.
+
+  No external libraries, no network needed. Just open the file.
+  Built 2026-12-04. Free to use in classrooms.
+  ═══════════════════════════════════════════════════════════════════════════
+-->
+<style>
+  :root{
+    --bg:#04060c; --panel:rgba(10,15,26,.78); --panel2:rgba(16,22,38,.9);
+    --line:rgba(255,255,255,.09); --txt:#e9edf6; --mut:#98a2b8;
+    --amber:#ffb45e; --amber2:#ff8a3d; --cyan:#6fd3ff; --good:#69e0a0; --bad:#ff7a6e;
+    --r:14px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
+  html,body{height:100%; overflow:hidden; background:var(--bg); color:var(--txt);
+    font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; font-size:14px}
+  canvas#gl{position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab}
+  canvas#gl:active{cursor:grabbing}
+
+  /* ---------- header ---------- */
+  #hdr{position:fixed; top:14px; left:18px; z-index:20; pointer-events:none; user-select:none}
+  #hdr h1{font-size:17px; letter-spacing:.22em; font-weight:700; color:var(--txt);
+    text-shadow:0 0 18px rgba(255,180,94,.35)}
+  #hdr h1 b{color:var(--amber)}
+  #hdr p{font-size:11.5px; color:var(--mut); letter-spacing:.06em; margin-top:3px}
+
+  /* ---------- toolbar ---------- */
+  #toolbar{position:fixed; top:14px; right:16px; z-index:30; display:flex; gap:6px; flex-wrap:wrap;
+    justify-content:flex-end; max-width:62vw}
+  .chip{pointer-events:auto; border:1px solid var(--line); background:var(--panel); color:var(--mut);
+    border-radius:999px; padding:6px 12px; font-size:12px; cursor:pointer; backdrop-filter:blur(12px);
+    transition:all .18s; letter-spacing:.02em; white-space:nowrap}
+  .chip:hover{border-color:rgba(255,180,94,.5); color:var(--txt)}
+  .chip[aria-pressed="true"]{background:linear-gradient(135deg,rgba(255,180,94,.22),rgba(255,138,61,.12));
+    border-color:rgba(255,180,94,.65); color:var(--amber)}
+  .chip.icon{padding:6px 10px}
+
+  /* ---------- left panel ---------- */
+  #panel{position:fixed; top:70px; left:18px; bottom:64px; width:342px; z-index:25;
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--r);
+    backdrop-filter:blur(16px); display:flex; flex-direction:column; overflow:hidden;
+    box-shadow:0 12px 40px rgba(0,0,0,.45); transition:transform .3s ease, opacity .3s ease}
+  #panel.hidden{transform:translateX(-115%); opacity:0; pointer-events:none}
+  #tabs{display:flex; border-bottom:1px solid var(--line); flex:0 0 auto}
+  #tabs button{flex:1; background:none; border:none; color:var(--mut); padding:11px 4px 9px;
+    font-size:12px; letter-spacing:.14em; cursor:pointer; border-bottom:2px solid transparent; font-weight:600}
+  #tabs button.on{color:var(--amber); border-bottom-color:var(--amber)}
+  .tabbody{flex:1; overflow-y:auto; padding:14px 16px 20px; scrollbar-width:thin;
+    scrollbar-color:rgba(255,255,255,.18) transparent}
+  .tabbody::-webkit-scrollbar{width:8px} .tabbody::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15); border-radius:4px}
+  .sect{margin-bottom:18px}
+  .sect h3{font-size:11px; letter-spacing:.18em; color:var(--mut); margin-bottom:9px; font-weight:700}
+  .row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  .btn{border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--txt);
+    border-radius:9px; padding:7px 11px; font-size:12.5px; cursor:pointer; transition:all .15s}
+  .btn:hover{border-color:rgba(111,211,255,.6); background:rgba(111,211,255,.08)}
+  .btn.amber:hover{border-color:rgba(255,180,94,.7); background:rgba(255,180,94,.1)}
+  .btn.wide{width:100%; text-align:center}
+  label.sl{display:block; margin:10px 0 2px; font-size:12px; color:var(--mut)}
+  label.sl b{color:var(--txt); font-weight:600; float:right; font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%; accent-color:var(--amber); height:22px; cursor:pointer; background:transparent}
+  .readout{display:grid; grid-template-columns:1fr auto; gap:3px 10px; font-size:12.5px;
+    background:rgba(255,255,255,.035); border:1px solid var(--line); border-radius:10px; padding:10px 12px}
+  .readout span{color:var(--mut)} .readout b{color:var(--cyan); font-weight:600; font-variant-numeric:tabular-nums; text-align:right}
+  .hint{font-size:11.5px; color:var(--mut); line-height:1.5; margin-top:8px}
+  .hint em{color:var(--amber); font-style:normal}
+  .physline{font-size:10.5px; color:var(--mut); border-top:1px dashed var(--line); padding-top:8px; margin-top:4px; line-height:1.6}
+
+  /* learn accordion */
+  details{border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:rgba(255,255,255,.03); overflow:hidden}
+  summary{cursor:pointer; padding:10px 12px; font-size:13px; font-weight:600; list-style:none; user-select:none}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+"; float:right; color:var(--amber); font-weight:700}
+  details[open] summary::after{content:"–"}
+  details[open] summary{color:var(--amber)}
+  .dbody{padding:0 12px 12px; font-size:12.5px; line-height:1.62; color:#c9d1e2}
+  .dbody b{color:var(--txt)} .dbody .num{color:var(--cyan); font-variant-numeric:tabular-nums}
+  .dbody p+p{margin-top:7px}
+
+  /* quiz */
+  .qcard{border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; background:rgba(255,255,255,.03)}
+  .qcard .qt{font-size:13px; font-weight:600; margin-bottom:9px; line-height:1.4}
+  .opt{display:block; width:100%; text-align:left; border:1px solid var(--line); background:rgba(255,255,255,.03);
+    color:var(--txt); border-radius:8px; padding:8px 10px; font-size:12.5px; cursor:pointer; margin-bottom:6px; transition:all .15s}
+  .opt:hover{border-color:rgba(111,211,255,.55)}
+  .opt.right{border-color:var(--good); background:rgba(105,224,160,.12); color:var(--good)}
+  .opt.wrong{border-color:var(--bad); background:rgba(255,122,110,.10); color:var(--bad)}
+  .opt:disabled{cursor:default; opacity:.85}
+  .why{font-size:12px; color:var(--mut); line-height:1.5; margin-top:6px; display:none}
+  .why.show{display:block}
+  #quizscore{font-size:13px; color:var(--amber); font-weight:700; margin-bottom:10px}
+
+  /* dilation calc */
+  .calc{background:rgba(255,255,255,.035); border:1px solid var(--line); border-radius:10px; padding:12px}
+  .calc .big{font-size:21px; color:var(--amber); font-weight:700; font-variant-numeric:tabular-nums; margin:4px 0 2px}
+  .calc .sub{font-size:12px; color:var(--mut); line-height:1.5}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed; left:18px; bottom:16px; z-index:20; display:flex; gap:14px; align-items:center;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px 14px;
+    backdrop-filter:blur(12px); font-size:12px; color:var(--mut); font-variant-numeric:tabular-nums}
+  #hud b{color:var(--txt); font-weight:600} #hud .sep{opacity:.3}
+  #hintbar{position:fixed; right:18px; bottom:16px; z-index:20; font-size:11.5px; color:var(--mut);
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px 13px; backdrop-filter:blur(12px)}
+
+  /* ---------- labels ---------- */
+  #labels{position:fixed; inset:0; z-index:15; pointer-events:none; overflow:hidden}
+  .lbl{position:absolute; transform:translate(0,-50%); display:flex; align-items:center; gap:7px; white-space:nowrap;
+    font-size:11.5px; letter-spacing:.04em; color:#dfe6f3; text-shadow:0 1px 6px #000; transition:opacity .25s}
+  .lbl .dot{width:7px; height:7px; border-radius:50%; background:var(--amber); box-shadow:0 0 8px var(--amber); flex:0 0 auto}
+  .lbl.cyan .dot{background:var(--cyan); box-shadow:0 0 8px var(--cyan)}
+  .lbl .txt{background:rgba(6,10,20,.55); border:1px solid rgba(255,255,255,.12); padding:3px 8px; border-radius:7px; backdrop-filter:blur(4px)}
+
+  /* ---------- tour bar ---------- */
+  #tour{position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:40; display:none;
+    background:var(--panel2); border:1px solid rgba(255,180,94,.4); border-radius:14px; padding:12px 16px;
+    max-width:min(560px, 92vw); backdrop-filter:blur(16px); box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  #tour.on{display:block}
+  #tour .tt{font-size:10.5px; letter-spacing:.16em; color:var(--amber); font-weight:700; margin-bottom:5px}
+  #tour .tx{font-size:13px; line-height:1.55; margin-bottom:10px}
+  #tour .tc{display:flex; gap:8px; justify-content:flex-end}
+
+  /* ---------- modal / toast ---------- */
+  #modal{position:fixed; inset:0; z-index:60; background:rgba(2,4,10,.7); display:none;
+    align-items:center; justify-content:center; backdrop-filter:blur(4px)}
+  #modal.on{display:flex}
+  .mbox{width:min(520px,92vw); max-height:82vh; overflow-y:auto; background:var(--panel2); border:1px solid var(--line);
+    border-radius:16px; padding:22px 24px}
+  .mbox h2{font-size:15px; letter-spacing:.1em; margin-bottom:12px; color:var(--amber)}
+  .mbox table{width:100%; border-collapse:collapse; font-size:12.5px}
+  .mbox td{padding:5px 4px; border-bottom:1px solid rgba(255,255,255,.06); vertical-align:top}
+  .mbox td:first-child{color:var(--cyan); width:38%; font-weight:600}
+  .mbox p{font-size:12.5px; line-height:1.6; color:#c9d1e2; margin-top:10px}
+  #toast{position:fixed; left:50%; top:70px; transform:translateX(-50%) translateY(-8px); z-index:70;
+    background:var(--panel2); border:1px solid rgba(111,211,255,.45); color:var(--txt); border-radius:11px;
+    padding:9px 16px; font-size:12.5px; opacity:0; pointer-events:none; transition:all .3s; max-width:80vw; text-align:center}
+  #toast.on{opacity:1; transform:translateX(-50%) translateY(0)}
+
+  #err{position:fixed; inset:0; z-index:100; display:none; align-items:center; justify-content:center; background:var(--bg); text-align:center; padding:30px}
+  #err.on{display:flex}
+  #err .in{max-width:460px} #err h2{color:var(--amber); margin-bottom:10px} #err p{color:var(--mut); line-height:1.6}
+
+  .uihide #hdr,.uihide #toolbar,.uihide #panel,.uihide #hud,.uihide #hintbar,.uihide #labels,.uihide #tour{opacity:0; pointer-events:none}
+
+  @media (max-width:760px){
+    #panel{left:8px; right:8px; top:auto; bottom:8px; width:auto; height:46vh}
+    #hdr h1{font-size:14px} #hdr p{display:none}
+    #toolbar{max-width:52vw; top:10px; right:10px}
+    .chip{padding:5px 9px; font-size:11px}
+    #hintbar{display:none}
+    #hud{left:8px; bottom:auto; top:52px; font-size:11px; padding:6px 10px; gap:9px}
+    #tour{bottom:auto; top:96px}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+
+<div id="hdr">
+  <h1>◉ INTERSTELLAR <b>BLACK HOLE</b></h1>
+  <p>An interactive trip through Einstein&rsquo;s gravity &mdash; for every kind of explorer</p>
+</div>
+
+<div id="toolbar">
+  <button class="chip" id="tLens"  aria-pressed="true"  title="Gravitational lensing (G)">Lensing</button>
+  <button class="chip" id="tBeam"  aria-pressed="true"  title="Doppler beaming (B)">Beaming</button>
+  <button class="chip" id="tLabel" aria-pressed="true"  title="Labels (L)">Labels</button>
+  <button class="chip" id="tProbe" aria-pressed="true"  title="Probe (P)">Probe</button>
+  <button class="chip" id="tOrbit" aria-pressed="true"  title="Cinematic auto-orbit (O)">Auto-orbit</button>
+  <button class="chip icon" id="bShot" title="Save a screenshot">📷</button>
+  <button class="chip icon" id="bHelp" title="Help (?)">?</button>
+  <button class="chip icon" id="bHide" title="Cinema mode — hide interface (H)">⛶</button>
+</div>
+
+<div id="panel">
+  <div id="tabs">
+    <button data-tab="explore" class="on">EXPLORE</button>
+    <button data-tab="learn">LEARN</button>
+    <button data-tab="quiz">QUIZ</button>
+  </div>
+
+  <div class="tabbody" id="tab-explore">
+    <div class="sect">
+      <h3>CAMERA VIEWS</h3>
+      <div class="row">
+        <button class="btn" data-view="wide">Wide orbit</button>
+        <button class="btn" data-view="edge">Edge-on</button>
+        <button class="btn" data-view="pole">Over the pole</button>
+        <button class="btn amber" data-view="dive">Photon dive</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn wide" id="bTour">🎓 Take the classroom tour</button>
+      </div>
+    </div>
+
+    <div class="sect">
+      <h3>TIME &amp; DISK</h3>
+      <label class="sl">Time warp <b id="vSpeed">8×</b></label>
+      <input type="range" id="sSpeed" min="0" max="40" step="0.5" value="8">
+      <label class="sl">Disk glow <b id="vGain">1.0</b></label>
+      <input type="range" id="sGain" min="0" max="2" step="0.05" value="1">
+    </div>
+
+    <div class="sect">
+      <h3>BLACK HOLE MASS</h3>
+      <label class="sl">Mass <b id="vMass">4.3 million M☉</b></label>
+      <input type="range" id="sMass" min="3" max="10" step="0.01" value="6.633">
+      <div class="row" style="margin-top:8px">
+        <button class="btn" data-mass="10">Stellar · 10 M☉</button>
+        <button class="btn" data-mass="4300000">Sgr A* · 4.3M M☉</button>
+        <button class="btn" data-mass="6500000000">M87* · 6.5B M☉</button>
+      </div>
+      <div class="readout" style="margin-top:10px">
+        <span>Event horizon (rs)</span><b id="roRs">—</b>
+        <span>Orbit period at ISCO</span><b id="roPeriod">—</b>
+        <span>Hawking temperature</span><b id="roHawk">—</b>
+        <span>Evaporation time</span><b id="roEvap">—</b>
+      </div>
+      <p class="hint">Move the mass slider: <em>the picture doesn&rsquo;t change</em> — that&rsquo;s real physics!
+      Black holes are scale-invariant. A 10 M☉ hole and a billion M☉ hole look identical at the same
+      distance in rs — only their clocks, sizes and lifetimes differ.</p>
+    </div>
+
+    <div class="sect">
+      <h3>RENDER QUALITY</h3>
+      <div class="row">
+        <button class="btn qbtn" data-q="0">Low</button>
+        <button class="btn qbtn" data-q="1">Medium</button>
+        <button class="btn qbtn" data-q="2">High</button>
+      </div>
+      <p class="physline">Photon paths: exact Schwarzschild null geodesics · Disk: Shakura–Sunyaev-like,
+      T ∝ r<sup>−3/4</sup> · Beaming: δ³ · Redshift: √(1−rs/r) · 100% offline, no libraries.</p>
+    </div>
+  </div>
+
+  <div class="tabbody" id="tab-learn" style="display:none">
+    <div class="sect">
+      <h3>THE BIG IDEAS</h3>
+      <details open>
+        <summary>🕳️ The event horizon</summary>
+        <div class="dbody">
+          <p>The event horizon is the <b>point of no return</b>. Inside it, escape would require moving
+          faster than light — impossible. It is not a solid surface, just a boundary in space.</p>
+          <p>Its size is the <b>Schwarzschild radius</b>: <span class="num">rs = 2GM/c²</span>. For the Sun
+          it would be 3&nbsp;km; for Earth, 9&nbsp;mm. Compress anything inside that radius and it becomes a black hole.</p>
+        </div>
+      </details>
+      <details>
+        <summary>🌌 Gravitational lensing</summary>
+        <div class="dbody">
+          <p>Mass bends spacetime, and light follows the curvature. Starlight passing behind the hole is
+          bent around it — sometimes into full <b>Einstein rings</b>. Everything shimmering around the
+          darkness in this simulation is <b>real lensing</b>, computed photon-by-photon.</p>
+          <p>Try the <b>Lensing</b> toggle: off = flat spacetime (stars stay put), on = Einstein&rsquo;s universe.</p>
+        </div>
+      </details>
+      <details>
+        <summary>💫 The photon sphere &amp; photon ring</summary>
+        <div class="dbody">
+          <p>At <span class="num">1.5 rs</span> gravity bends light into <b>orbits</b>! Photons can circle
+          the hole forever (very delicately — nudge them and they fall in or escape).</p>
+          <p>The brilliant thin ring hugging the shadow is light that orbited the hole before reaching you.
+          The dark silhouette is actually <span class="num">2.6 rs</span> across — bigger than the horizon itself!</p>
+        </div>
+      </details>
+      <details>
+        <summary>🔥 The accretion disk</summary>
+        <div class="dbody">
+          <p>Gas falling in swirls into a flat disk, heated by friction to <b>millions of degrees</b> — it
+          glows from radio waves up to X-rays. The disk ends at the <b>ISCO</b>, <span class="num">3 rs</span>,
+          where no stable orbit exists and gas plunges straight in.</p>
+          <p>The inner disk is hotter (white-blue), the outer disk cooler (deep red) — like a cosmic
+          forge with a temperature gradient. <b>Why is one side brighter?</b> See Doppler beaming →</p>
+        </div>
+      </details>
+      <details>
+        <summary>🎭 Doppler beaming (the bright side)</summary>
+        <div class="dbody">
+          <p>Disk material orbits at up to <span class="num">~40% of light speed</span>. The side rushing
+          <b>toward you</b> appears brighter and bluer; the side rushing <b>away</b> looks dimmer and redder.
+          This is <b>Doppler beaming</b> (δ³) — the same reason the disk looks lopsided here.</p>
+          <p>Flip the <b>Beaming</b> toggle to compare a symmetric (non-relativistic) disk with the real one.</p>
+        </div>
+      </details>
+      <details>
+        <summary>⏳ Time dilation — clocks run slow</summary>
+        <div class="dbody">
+          <p>Close to a big mass, time itself ticks <b>slower</b> than far away:
+          <span class="num">1 hour near = many hours elsewhere</span>. Your HUD shows this live for your
+          camera position. The little blue probe shows its own orbiting clock too.</p>
+          <p>In the film <b>Interstellar</b>, Miller&rsquo;s planet orbited so close to the spinning giant
+          Gargantua that <span class="num">1 hour there = 7 years</span> back on the ship. Try the calculator below!</p>
+        </div>
+      </details>
+      <details>
+        <summary>🍝 Spaghettification</summary>
+        <div class="dbody">
+          <p>Tidal forces stretch anything falling in into a noodle — physicists really call it
+          <b>spaghettification</b>! Your feet would be pulled far harder than your head.</p>
+          <p>Fun fact: for a <b>stellar-mass</b> hole you&rsquo;d be torn apart <i>before</i> reaching the
+          horizon. For a <b>supermassive</b> one, you could cross the horizon intact (then… well, no coming back).</p>
+        </div>
+      </details>
+      <details>
+        <summary>☠️ Hawking radiation — black holes evaporate</summary>
+        <div class="dbody">
+          <p>Quantum physics at the horizon makes black holes glow <b>very</b> faintly (Hawking radiation).
+          Small holes are hot and evaporate fast; giant ones are colder than empty space and last
+          astronomically long — <span class="num">10¹⁰⁰ years</span> for the biggest.</p>
+        </div>
+      </details>
+      <details>
+        <summary>🌀 What about spin? (Kerr black holes)</summary>
+        <div class="dbody">
+          <p>Real black holes spin. Spin drags spacetime around with it (<b>frame dragging</b>), creates an
+          outer bubble called the <b>ergosphere</b>, and pulls the inner edge of the disk closer.</p>
+          <p>Gargantua from <i>Interstellar</i> spun at <span class="num">99.999…%</span> of maximum — that&rsquo;s
+          what made extreme time dilation possible. This simulator solves the <b>exact non-rotating
+          (Schwarzschild)</b> case; spin would need the more complex Kerr geometry.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="sect">
+      <h3>TIME DILATION CALCULATOR</h3>
+      <div class="calc">
+        <label class="sl">Hover at (units of rs) <b id="vDil">1.50 rs</b></label>
+        <input type="range" id="sDil" min="1001" max="3000" step="1" value="1500">
+        <div class="row" style="margin-top:6px">
+          <button class="btn" data-dil="1010">1.01</button>
+          <button class="btn" data-dil="1100">1.1</button>
+          <button class="btn" data-dil="1500">1.5</button>
+          <button class="btn" data-dil="3000">3.0</button>
+        </div>
+        <div class="big" id="dilFactor">×1.73</div>
+        <div class="sub" id="dilText">Spend 1 hour hovering here → <b>1 h 44 min</b> pass back on Earth.</div>
+        <p class="hint" style="margin-top:8px">Factor = 1/√(1 − rs/r) for a ship holding position. Getting closer
+        makes your clock crawl. (For orbiting, as in <i>Interstellar</i>, spin matters — see Learn → spin.)</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabbody" id="tab-quiz" style="display:none">
+    <div id="quizscore">Score: 0 / 6</div>
+    <div id="quizwrap"></div>
+    <button class="btn wide" id="bQuizReset">↻ Try again</button>
+  </div>
+</div>
+
+<div id="hud">
+  <span>dist <b id="hDist">—</b></span><span class="sep">|</span>
+  <span>your clock <b id="hDil">—</b></span><span class="sep">|</span>
+  <span>escape vel <b id="hEsc">—</b></span><span class="sep">|</span>
+  <span><b id="hFps">—</b> fps</span>
+</div>
+<div id="hintbar">drag to orbit · scroll / pinch to zoom · <b>H</b> hides the interface</div>
+
+<div id="tour">
+  <div class="tt" id="tourStep">STOP 1 / 6</div>
+  <div class="tx" id="tourText"></div>
+  <div class="tc">
+    <button class="btn" id="tourPrev">← Back</button>
+    <button class="btn amber" id="tourNext">Next →</button>
+    <button class="btn" id="tourEnd">End tour</button>
+  </div>
+</div>
+
+<div id="modal">
+  <div class="mbox">
+    <h2>HOW TO EXPLORE</h2>
+    <table>
+      <tr><td>Drag / one finger</td><td>Orbit around the black hole</td></tr>
+      <tr><td>Scroll / pinch</td><td>Zoom in and out</td></tr>
+      <tr><td>Arrow keys, + / −</td><td>Orbit and zoom without a mouse</td></tr>
+      <tr><td>G / B / L / P / O</td><td>Toggle lensing, beaming, labels, probe, auto-orbit</td></tr>
+      <tr><td>Space</td><td>Pause / resume time</td></tr>
+      <tr><td>R</td><td>Reset the camera</td></tr>
+      <tr><td>H</td><td>Cinema mode (hide all interface)</td></tr>
+      <tr><td>📷 button</td><td>Save a screenshot of your view</td></tr>
+    </table>
+    <p><b>Idea for teachers:</b> press <b>🎓 Take the classroom tour</b> for a guided 6-stop trip —
+    lensing, photon ring, Doppler beaming, the time-dilated probe, and the classic edge-on view
+    from the film. Then let students try the Quiz tab and the Time Dilation Calculator.</p>
+    <p>Physics: exact Schwarzschild photon geodesics, Shakura–Sunyaev-like disk, δ³ beaming,
+    √(1−rs/r) redshift. Built for classrooms — free to use and share.</p>
+    <div class="row" style="margin-top:14px"><button class="btn wide amber" id="bClose">Got it — back to the black hole</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="err"><div class="in">
+  <h2>WebGL is needed for this simulation</h2>
+  <p id="errTxt">Your browser or device could not create a 3D context. Try an up-to-date
+  Chrome, Edge or Firefox, or enable hardware acceleration in settings.</p>
+</div></div>
+
+<script>
+"use strict";
+/* ═══════════════════════ 1. STATE ═══════════════════════ */
+const S = {
+  lensing:true, beaming:true, labels:true, probe:true, orbit:true,
+  speed:8, gain:1.0, quality:1, paused:false,
+  cam:{ az:0.9, el:0.28, dist:21, taz:0.9, tel:0.28, tdist:21 },
+  probeAng:0.6, simT:0, massMsun:4.3e6, massTouched:false, shadowTouched:false,
+};
+const QUAL = [ {scale:0.5, steps:150}, {scale:0.75, steps:260}, {scale:1.0, steps:380} ];
+const $ = id => document.getElementById(id);
+
+/* ═══════════════════════ 2. WEBGL SETUP ═══════════════════════ */
+const canvas = $("gl");
+let gl = canvas.getContext("webgl", {antialias:false, depth:false, stencil:false, alpha:false,
+  preserveDrawingBuffer:true, powerPreference:"high-performance"})
+  || canvas.getContext("experimental-webgl");
+if(!gl){ $("err").classList.add("on"); throw new Error("no webgl"); }
+
+const VS = `
+attribute vec2 aP;
+void main(){ gl_Position = vec4(aP, 0.0, 1.0); }`;
+
+const FS = `
+precision highp float;
+uniform vec2  uRes;
+uniform float uTime;      /* simulated time (disk rotation) */
+uniform float uTimeReal;  /* real time (twinkle, grain) */
+uniform vec3  uCamPos, uRight, uUp, uFwd;
+uniform float uTanFov, uLensing, uBeaming, uDiskGain, uProbeOn, uSteps;
+uniform vec3  uProbe;
+
+const float R_IN   = 3.0;     // ISCO  = 3 rs
+const float R_OUT  = 14.0;    // outer disk edge
+const float ESCAPE = 48.0;
+const float PHOTON = 1.5;     // photon sphere radius
+
+float hash13(vec3 p){
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float vnoise(vec3 p){
+  vec3 i = floor(p); vec3 f = fract(p);
+  f = f*f*(3.0-2.0*f);
+  float n0 = hash13(i);
+  float n1 = hash13(i + vec3(1.0,0.0,0.0));
+  float n2 = hash13(i + vec3(0.0,1.0,0.0));
+  float n3 = hash13(i + vec3(1.0,1.0,0.0));
+  float n4 = hash13(i + vec3(0.0,0.0,1.0));
+  float n5 = hash13(i + vec3(1.0,0.0,1.0));
+  float n6 = hash13(i + vec3(0.0,1.0,1.0));
+  float n7 = hash13(i + vec3(1.0,1.0,1.0));
+  return mix(mix(mix(n0,n1,f.x), mix(n2,n3,f.x), f.y),
+             mix(mix(n4,n5,f.x), mix(n6,n7,f.x), f.y), f.z);
+}
+float fbm(vec3 p){
+  float s = 0.0, a = 0.55;
+  for(int i=0;i<3;i++){ s += a * vnoise(p); p = p*2.17 + vec3(11.31); a *= 0.5; }
+  return s;
+}
+vec3 rotY(vec3 p, float a){
+  float c = cos(a), s = sin(a);
+  return vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z);
+}
+
+/* ---- procedural starfield (cube-face grid, no pole distortion) ---- */
+vec3 starLayer(vec3 dir, float K, float salt, float sizeMul){
+  vec3 ad = abs(dir);
+  vec2 uv2;
+  if(ad.x >= ad.y && ad.x >= ad.z)      uv2 = dir.yz / ad.x;
+  else if(ad.y >= ad.z)                 uv2 = dir.xz / ad.y;
+  else                                  uv2 = dir.xy / ad.z;
+  vec2 g  = uv2 * K;
+  vec2 id = floor(g);
+  vec2 f  = g - id;
+  float h1 = hash13(vec3(id, salt));
+  if(h1 < 0.15) return vec3(0.0);
+  vec2 sp = vec2(hash13(vec3(id+1.0, salt+2.0)), hash13(vec3(id+2.0, salt+3.0)));
+  float d = length(f - sp);
+  float m = hash13(vec3(id+3.0, salt+4.0));
+  float core = smoothstep(0.11*sizeMul, 0.0, d);
+  float halo = smoothstep(0.34*sizeMul, 0.0, d) * 0.30;
+  float tw = 0.80 + 0.20 * sin(uTimeReal*(1.2+2.6*m) + m*40.0);
+  float amp = pow(hash13(vec3(id+5.0, salt+5.0)), 1.6);
+  vec3 warm = vec3(1.0, 0.72, 0.45), cool = vec3(0.72, 0.82, 1.0), wht = vec3(1.0, 0.97, 0.92);
+  float ct = hash13(vec3(id+6.0, salt+6.0));
+  vec3 sc = ct < 0.3 ? mix(warm, wht, ct/0.3) : (ct < 0.75 ? wht : mix(wht, cool, (ct-0.75)/0.25));
+  return sc * (core + halo) * amp * tw;
+}
+vec3 background(vec3 dir){
+  vec3 col = starLayer(dir, 26.0, 1.7, 1.0) * 1.9
+           + starLayer(dir, 64.0, 9.2, 0.62) * 0.85
+           + starLayer(dir, 110.0, 5.5, 0.45) * 0.40;
+  /* milky way band — oriented to sweep behind the hole in the default view */
+  vec3 n = normalize(vec3(0.75, -0.50, -0.43));
+  float band = exp(-pow(dot(dir, n)*2.0, 2.0));
+  float cl = fbm(dir*3.1 + 7.0)*0.6 + fbm(dir*7.3 + 2.0)*0.25;
+  col += band * cl * vec3(0.52, 0.48, 0.62) * 0.52;
+  col += band * fbm(dir*1.6 + 21.0) * vec3(0.34, 0.18, 0.10) * 0.30;
+  col += band * pow(fbm(dir*5.2 + 11.0), 2.0) * vec3(0.9, 0.7, 0.5) * 0.22;
+  /* faint deep-space nebulae */
+  col += fbm(dir*1.9 + 33.0) * vec3(0.10, 0.13, 0.20) * 0.22;
+  return col;
+}
+
+/* ---- blackbody-ish colour ramp ---- */
+vec3 rampBB(float t){
+  t = clamp(t, 0.0, 1.5);
+  vec3 c = mix(vec3(0.55,0.09,0.02), vec3(1.0,0.42,0.10), smoothstep(0.05,0.45,t));
+  c = mix(c, vec3(1.0,0.78,0.40), smoothstep(0.40,0.80,t));
+  c = mix(c, vec3(0.92,0.95,1.00), smoothstep(0.75,1.25,t));
+  return c;
+}
+
+/* ---- accretion disk: returns emission colour, writes absorb density ---- */
+vec3 diskSample(vec3 p, vec3 rd, out float absorb){
+  absorb = 0.0;
+  float r = length(p.xz);
+  if(r < R_IN*0.92 || r > R_OUT) return vec3(0.0);
+  float h = 0.055 + 0.02*r;                 /* flared thickness */
+  float dy = p.y / h;
+  float vert = exp(-dy*dy);
+  if(vert < 0.03) return vec3(0.0);
+  float prof = pow(R_IN/r, 1.6)
+             * smoothstep(R_IN, R_IN+0.55, r)
+             * (1.0 - smoothstep(R_OUT-4.0, R_OUT, r));
+  if(prof < 0.004) return vec3(0.0);
+
+  /* co-rotating turbulent frame — Keplerian shear omega = sqrt(M/r^3) */
+  float om  = sqrt(0.5/(r*r*r));
+  float ang = atan(p.z, p.x) - om*uTime;
+  vec3 q = vec3(cos(ang), sin(ang), 0.0);
+  float rad = log(r)*1.7;
+  float n1 = fbm(vec3(q.x*2.3, q.y*2.3, rad*3.1));
+  float n2 = vnoise(vec3(q.x*7.5, q.y*7.5, rad*8.5 + 13.0));
+  float turb = clamp(0.35 + 0.95*n1 + 0.45*n2, 0.12, 2.1);
+  float streak = 0.8 + 0.2*sin(rad*9.0 - ang*2.0 + n1*5.0);
+
+  /* temperature: T ~ r^-3/4 (Shakura-Sunyaev), modulated by turbulence */
+  float T = pow(R_IN/r, 0.75) * (0.55 + 0.75*turb) * streak;
+
+  /* Doppler beaming + gravitational redshift */
+  float v = sqrt(0.5/r);                              /* orbital speed, c = 1 */
+  float a = atan(p.z, p.x);
+  vec3 vel = vec3(-sin(a), 0.0, cos(a)) * v;
+  vec3 nHat = -normalize(rd);                        /* toward observer along ray */
+  float ca = dot(vel, nHat);
+  float gam = inversesqrt(max(1e-4, 1.0 - v*v));
+  float dop = 1.0 / (gam * (1.0 - ca));
+  float grav = sqrt(max(0.06, 1.0 - 1.0/r));
+  float shift = mix(1.0, dop, uBeaming) * grav;
+  float beam = pow(shift, 3.0);
+
+  vec3 col = rampBB(T * mix(1.0, shift, 0.55));
+  float I = prof * vert * turb * beam * uDiskGain * 2.3;
+  absorb = prof * vert * 1.15;
+  return col * I;
+}
+
+vec3 aces(vec3 x){
+  return clamp((x*(2.51*x+0.03)) / (x*(2.43*x+0.59)+0.14), 0.0, 1.0);
+}
+
+void main(){
+  vec2 uv = (2.0*gl_FragCoord.xy - uRes) / uRes.y;
+  vec3 dir = normalize(uFwd + uRight*uv.x*uTanFov + uUp*uv.y*uTanFov);
+
+  vec3 pos = uCamPos;
+  vec3 vel = dir;
+  vec3 h = cross(pos, vel);
+  float h2 = dot(h, h);
+
+  vec3 col = vec3(0.0);
+  float trans = 1.0;
+  float rMin = 1e9;
+  bool escaped = false, captured = false;
+  vec3 escDir = dir;
+
+  for(int i=0; i<512; i++){
+    if(float(i) >= uSteps) break;
+    float r = length(pos);
+    rMin = min(rMin, r);
+    if(r < 0.985){ captured = true; break; }
+    if(r > ESCAPE && dot(pos, vel) > 0.0){ escaped = true; escDir = normalize(vel); break; }
+
+    /* adaptive step: fine near hole & disk, coarse far away */
+    float dt = min(0.35, 0.018 + 0.013*r);
+    if(abs(pos.y) < 0.7 && r > 2.3 && r < R_OUT+1.5) dt = min(dt, 0.045);
+
+    /* exact Schwarzschild photon acceleration: -3M h^2 x / r^5, M = 0.5 */
+    if(uLensing > 0.5){
+      vel += (-1.5 * h2 * pos / pow(r, 5.0)) * dt;
+    }
+    vec3 npos = pos + vel*dt;
+
+    /* accretion disk (volumetric emission + absorption) */
+    float absorb;
+    vec3 emit = diskSample(npos, vel, absorb);
+    if(absorb > 0.0 || emit.r+emit.g+emit.b > 0.001){
+      col += trans * emit * dt;
+      trans *= exp(-absorb * 3.0 * dt);
+      if(trans < 0.01) break;
+    }
+
+    /* probe + its orbit ring (lensed automatically — drawn along bent rays) */
+    if(uProbeOn > 0.5){
+      vec3 toP = uProbe - pos;
+      float seg = clamp(dot(toP, vel)*dt / max(dot(vel,vel), 1e-6), 0.0, dt);
+      float dmin = length(pos + vel*seg - uProbe);
+      float g = exp(-dmin*dmin*260.0);
+      if(g > 0.01) col += trans * vec3(0.55,0.85,1.05) * g * 0.6 * (0.85+0.15*sin(uTime*7.0));
+      float dr = length(npos.xz) - 6.0;
+      float ring = exp(-dr*dr*25.0 - npos.y*npos.y*60.0);
+      col += trans * vec3(0.35,0.65,0.9) * ring * 0.10 * dt;
+    }
+
+    pos = npos;
+  }
+
+  if(escaped){
+    col += trans * background(escDir);
+    /* photon-ring glow: only for rays that grazed the photon sphere and escaped */
+    float rg = exp(-abs(rMin - PHOTON)*4.5);
+    col += vec3(1.0,0.78,0.52) * rg * 0.085 * (0.25 + 0.75*trans);
+  }
+
+  /* tone map, grade, vignette, grain */
+  col = aces(col * 1.18);
+  col = pow(col, vec3(0.4545));
+  float vg = smoothstep(2.1, 0.55, length(uv*vec2(0.82,1.0)));
+  col *= 0.32 + 0.68*vg;
+  col += (hash13(vec3(gl_FragCoord.xy, fract(uTimeReal)*61.0)) - 0.5) * 0.012;
+
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+function compile(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    const log = gl.getShaderInfoLog(s);
+    console.error("SHADER ERROR:", log);
+    $("errTxt").textContent = "Shader problem: " + log;
+    $("err").classList.add("on");
+    throw new Error(log);
+  }
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if(!gl.getProgramParameter(prog, gl.LINK_STATUS)){ console.error(gl.getProgramInfoLog(prog)); }
+gl.useProgram(prog);
+
+/* fullscreen triangle */
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+const aP = gl.getAttribLocation(prog, "aP");
+gl.enableVertexAttribArray(aP);
+gl.vertexAttribPointer(aP, 2, gl.FLOAT, false, 0, 0);
+
+const U = {};
+["uRes","uTime","uTimeReal","uCamPos","uRight","uUp","uFwd","uTanFov","uLensing","uBeaming",
+ "uDiskGain","uProbeOn","uSteps","uProbe"].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+/* ═══════════════════════ 3. CAMERA & INPUT ═══════════════════════ */
+const FOV = 60 * Math.PI/180, TANF = Math.tan(FOV/2);
+const camPos = [0,0,0], cRight=[1,0,0], cUp=[0,1,0], cFwd=[0,0,-1];
+
+function updateCameraBasis(){
+  const c = S.cam;
+  const ce = Math.cos(c.el), se = Math.sin(c.el);
+  camPos[0] = c.dist*ce*Math.cos(c.az);
+  camPos[1] = c.dist*se;
+  camPos[2] = c.dist*ce*Math.sin(c.az);
+  /* forward = normalize(target - pos), target = origin */
+  let fx=-camPos[0], fy=-camPos[1], fz=-camPos[2];
+  let fl = Math.hypot(fx,fy,fz); fx/=fl; fy/=fl; fz/=fl;
+  /* right = fwd × up_world(0,1,0) = (-fz, 0, fx), normalized (el clamp keeps it nonzero) */
+  let rx = -fz, ry = 0, rz = fx;
+  let rl = Math.hypot(rx,ry,rz); rx/=rl; ry/=rl; rz/=rl;
+  /* up2 = right × fwd */
+  cUp[0] = ry*fz - rz*fy; cUp[1] = rz*fx - rx*fz; cUp[2] = rx*fy - ry*fx;
+  cFwd[0]=fx; cFwd[1]=fy; cFwd[2]=fz;
+  cRight[0]=rx; cRight[1]=ry; cRight[2]=rz;
+}
+
+const VIEWS = {
+  wide: {az:0.9, el:0.28, dist:21},
+  edge: {az:0.9, el:0.055, dist:20},
+  pole: {az:0.9, el:1.32, dist:20},
+  dive: {az:0.9, el:0.14, dist:5.4},
+};
+function setView(v){
+  const t = VIEWS[v]; if(!t) return;
+  S.cam.taz = t.az; S.cam.tel = t.el; S.cam.tdist = t.dist;
+}
+function clampCam(){
+  const c = S.cam;
+  c.tel = Math.max(0.05, Math.min(1.50, c.tel));
+  c.tdist = Math.max(1.15, Math.min(45, c.tdist));
+}
+
+let dragging=false, lastX=0, lastY=0, pinchD=0;
+canvas.addEventListener("pointerdown", e=>{
+  dragging=true; lastX=e.clientX; lastY=e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", e=>{
+  if(!dragging) return;
+  S.cam.taz -= (e.clientX-lastX)*0.005;
+  S.cam.tel += (e.clientY-lastY)*0.005;
+  clampCam(); lastX=e.clientX; lastY=e.clientY;
+});
+canvas.addEventListener("pointerup", ()=> dragging=false);
+canvas.addEventListener("pointercancel", ()=> dragging=false);
+canvas.addEventListener("wheel", e=>{
+  e.preventDefault();
+  S.cam.tdist *= Math.exp(e.deltaY*0.0012);
+  clampCam();
+}, {passive:false});
+/* pinch zoom */
+canvas.addEventListener("touchstart", e=>{
+  if(e.touches.length===2){
+    pinchD = Math.hypot(e.touches[0].clientX-e.touches[1].clientX,
+                        e.touches[0].clientY-e.touches[1].clientY);
+  }
+}, {passive:true});
+canvas.addEventListener("touchmove", e=>{
+  if(e.touches.length===2 && pinchD>0){
+    const d = Math.hypot(e.touches[0].clientX-e.touches[1].clientX,
+                         e.touches[0].clientY-e.touches[1].clientY);
+    S.cam.tdist *= pinchD/d; clampCam(); pinchD = d;
+  }
+}, {passive:true});
+
+window.addEventListener("keydown", e=>{
+  const tag = (e.target.tagName||"").toLowerCase();
+  if(tag==="input"||tag==="textarea") return;
+  const k = e.key.toLowerCase();
+  if(k==="arrowleft")  S.cam.taz += 0.12;
+  else if(k==="arrowright") S.cam.taz -= 0.12;
+  else if(k==="arrowup")    S.cam.tel += 0.08;
+  else if(k==="arrowdown")  S.cam.tel -= 0.08;
+  else if(k==="+"||k==="=") S.cam.tdist *= 0.85;
+  else if(k==="-"||k==="_") S.cam.tdist *= 1.18;
+  else if(k==="g") $("tLens").click();
+  else if(k==="b") $("tBeam").click();
+  else if(k==="l") $("tLabel").click();
+  else if(k==="p") $("tProbe").click();
+  else if(k==="o") $("tOrbit").click();
+  else if(k==="h") toggleHide();
+  else if(k==="r"){ S.cam.taz=0.9; S.cam.tel=0.28; S.cam.tdist=21; }
+  else if(k===" "){ e.preventDefault(); S.paused=!S.paused; toast(S.paused?"⏸ Time paused":"▶ Time flowing"); }
+  else if(k==="?"||k==="/") $("modal").classList.toggle("on");
+  else if(k==="escape") $("modal").classList.remove("on");
+  clampCam();
+});
+
+/* ═══════════════════════ 4. LABELS ═══════════════════════ */
+const labelDefs = [
+  {p:[0,0,0],        txt:"Event horizon", cls:""},
+  {p:[0,1.5,0],      txt:"Photon sphere · 1.5 rs", cls:""},
+  {p:[3.35*Math.cos(0.7),0,3.35*Math.sin(0.7)], txt:"Accretion disk · ISCO 3 rs", cls:"cyan"},
+  {p:[10.5*Math.cos(-0.9),0,10.5*Math.sin(-0.9)], txt:"Cooler outer disk", cls:"cyan"},
+];
+const labelsEl = $("labels");
+const labelNodes = labelDefs.map(d=>{
+  const el = document.createElement("div");
+  el.className = "lbl " + d.cls;
+  el.innerHTML = `<span class="dot"></span><span class="txt">${d.txt}</span>`;
+  labelsEl.appendChild(el);
+  return el;
+});
+const probeLabel = document.createElement("div");
+probeLabel.className = "lbl cyan";
+probeLabel.innerHTML = `<span class="dot"></span><span class="txt">Probe · clock runs 13% slower</span>`;
+labelsEl.appendChild(probeLabel);
+
+function projectLabel(p, el){
+  const wx=p[0]-camPos[0], wy=p[1]-camPos[1], wz=p[2]-camPos[2];
+  const z = wx*cFwd[0]+wy*cFwd[1]+wz*cFwd[2];
+  if(z < 0.4 || !S.labels){ el.style.opacity = 0; return; }
+  const x = wx*cRight[0]+wy*cRight[1]+wz*cRight[2];
+  const y = wx*cUp[0]+wy*cUp[1]+wz*cUp[2];
+  const W = innerWidth, H = innerHeight, aspect = W/H;
+  const nx = (x/z)/(TANF*aspect), ny = (y/z)/TANF;
+  if(Math.abs(nx)>1.05 || Math.abs(ny)>1.05){ el.style.opacity=0; return; }
+  const sx = (nx*0.5+0.5)*W, sy = (1-(ny*0.5+0.5))*H;
+  el.style.opacity = 1;
+  el.style.left = sx.toFixed(1)+"px";
+  el.style.top  = sy.toFixed(1)+"px";
+}
+
+/* ═══════════════════════ 5. UI WIRING ═══════════════════════ */
+function toast(msg, ms=2600){
+  const t = $("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove("on"), ms);
+}
+function toggleChip(id, key, msgOn, msgOff){
+  const b = $(id);
+  b.addEventListener("click", ()=>{
+    S[key] = !S[key];
+    b.setAttribute("aria-pressed", String(S[key]));
+    toast(S[key] ? msgOn : msgOff);
+  });
+}
+toggleChip("tLens","lensing","🌌 Lensing ON — light follows curved spacetime","🌌 Lensing OFF — flat spacetime: compare the stars!");
+toggleChip("tBeam","beaming","🎭 Doppler beaming ON — the approaching side blazes","🎭 Beaming OFF — a symmetric, non-relativistic disk");
+toggleChip("tLabel","labels","🏷 Labels on","🏷 Labels off");
+toggleChip("tProbe","probe","🛰 Probe visible — watch its lensed orbit","🛰 Probe hidden");
+toggleChip("tOrbit","orbit","⟳ Cinematic auto-orbit on","⟳ Auto-orbit off");
+
+$("bHide").addEventListener("click", toggleHide);
+function toggleHide(){ document.body.classList.toggle("uihide"); }
+$("bHelp").addEventListener("click", ()=>$("modal").classList.add("on"));
+$("bClose").addEventListener("click", ()=>$("modal").classList.remove("on"));
+$("modal").addEventListener("click", e=>{ if(e.target===$("modal")) $("modal").classList.remove("on"); });
+
+$("bShot").addEventListener("click", ()=>{
+  renderFrame(0); /* ensure fresh frame */
+  const a = document.createElement("a");
+  const d = new Date();
+  const pad = n=>String(n).padStart(2,"0");
+  a.download = `blackhole-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.png`;
+  a.href = canvas.toDataURL("image/png");
+  a.click();
+  toast("📷 Screenshot saved");
+});
+
+/* tabs */
+document.querySelectorAll("#tabs button").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    document.querySelectorAll("#tabs button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on");
+    ["explore","learn","quiz"].forEach(t=> $("tab-"+t).style.display = (t===b.dataset.tab?"":"none"));
+  });
+});
+
+/* camera views */
+document.querySelectorAll("[data-view]").forEach(b=>
+  b.addEventListener("click", ()=> setView(b.dataset.view)));
+
+/* sliders */
+$("sSpeed").addEventListener("input", e=>{ S.speed = +e.target.value; $("vSpeed").textContent = S.speed.toFixed(1).replace(/\.0$/,"")+"×"; });
+$("sGain").addEventListener("input", e=>{ S.gain = +e.target.value; $("vGain").textContent = S.gain.toFixed(2); });
+
+/* quality */
+document.querySelectorAll(".qbtn").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    S.quality = +b.dataset.q;
+    document.querySelectorAll(".qbtn").forEach(x=>x.style.borderColor="");
+    b.style.borderColor = "var(--amber)";
+    resize();
+  });
+});
+document.querySelector('.qbtn[data-q="1"]').style.borderColor = "var(--amber)";
+
+/* mass */
+function fmtMass(m){
+  if(m < 1000) return m.toFixed(0)+" M☉";
+  if(m < 1e6)  return (m/1e3).toFixed(m<1e4?1:0)+" thousand M☉";
+  if(m < 1e9)  return (m/1e6).toFixed(1)+" million M☉";
+  return (m/1e9).toFixed(1)+" billion M☉";
+}
+function fmtSci(x, unit){
+  if(x===0) return "0 "+unit;
+  const e = Math.floor(Math.log10(Math.abs(x)));
+  const m = x/Math.pow(10,e);
+  return m.toFixed(1)+"×10"+sup(e)+" "+unit;
+}
+function sup(n){
+  const map = {"-":"⁻","0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹"};
+  return String(n).split("").map(c=>map[c]||c).join("");
+}
+function fmtDur(s){
+  if(s < 1e-3) return (s*1e3).toFixed(1)+" ms";
+  if(s < 1)    return s.toFixed(2)+" s";
+  if(s < 90)   return s.toFixed(1)+" s";
+  if(s < 5400) return (s/60).toFixed(1)+" min";
+  if(s < 172800) return (s/3600).toFixed(1)+" h";
+  return (s/86400).toFixed(1)+" days";
+}
+function updateMassUI(){
+  const m = S.massMsun;
+  $("vMass").textContent = fmtMass(m);
+  const rsKm = 2.95*m;                       /* 2GM/c² per solar mass = 2.95 km */
+  $("roRs").textContent = rsKm < 1.5e8
+      ? (rsKm<1e4 ? rsKm.toFixed(1)+" km" : (rsKm/1e6).toFixed(1)+" million km")
+      : (rsKm/1.496e8).toFixed(2)+" AU";
+  $("roPeriod").textContent = fmtDur(4.548e-4*m);   /* ISCO orbital period */
+  $("roHawk").textContent = fmtSci(6.169e-8/m, "K");
+  $("roEvap").textContent = fmtSci(2.1e67*Math.pow(m,3), "yr");
+}
+$("sMass").addEventListener("input", e=>{
+  S.massMsun = Math.pow(10, +e.target.value);
+  updateMassUI();
+  if(!S.massTouched){ S.massTouched = true;
+    toast("👀 The picture didn't change — black holes are scale-invariant! Only their physics readouts change."); }
+});
+document.querySelectorAll("[data-mass]").forEach(b=>
+  b.addEventListener("click", ()=>{
+    S.massMsun = +b.dataset.mass;
+    $("sMass").value = Math.log10(S.massMsun);
+    updateMassUI();
+  }));
+updateMassUI();
+
+/* time dilation calculator */
+function updateDil(){
+  const x = +$("sDil").value/1000;
+  const f = 1/Math.sqrt(1-1/x);
+  $("vDil").textContent = x.toFixed(2)+" rs";
+  $("dilFactor").textContent = "×"+f.toFixed(2);
+  let mins = 60*f;
+  let txt;
+  if(mins < 90) txt = mins.toFixed(0)+" min";
+  else if(mins < 60*48) txt = (mins/60).toFixed(1)+" hours";
+  else if(mins < 60*24*365) txt = (mins/60/24).toFixed(1)+" days";
+  else txt = (mins/60/24/365).toFixed(1)+" years";
+  $("dilText").innerHTML = `Spend 1 hour hovering here → <b>${txt}</b> pass back on Earth.`;
+}
+$("sDil").addEventListener("input", updateDil);
+document.querySelectorAll("[data-dil]").forEach(b=>
+  b.addEventListener("click", ()=>{ $("sDil").value = b.dataset.dil; updateDil(); }));
+updateDil();
+
+/* quiz */
+const QUIZ = [
+ {q:"1. The event horizon is…", o:["A hard surface you can land on","The boundary of no return — not a surface","A ring of fire around the hole","Where the disk begins"], a:1,
+  w:"It's a one-way boundary in space, not a surface. Crossing it means every path leads inward — even light can't escape."},
+ {q:"2. Why does one side of the disk look brighter?", o:["The hole shines a spotlight","Doppler beaming — gas rushing toward us is brighter","That side is closer to the camera","Magnets"], a:1,
+  w:"Disk gas orbits at a good fraction of light speed. Toward-you gas is beamed brighter and bluer (δ³); away-you gas dims."},
+ {q:"3. What glows in the accretion disk?", o:["Burning coal","Friction-heated gas at millions of degrees","Reflected starlight","Plants"], a:1,
+  w:"In-falling gas rubs together, heats to millions of degrees and radiates — from radio waves up to X-rays."},
+ {q:"4. The photon sphere sits at…", o:["1.5 Schwarzschild radii","The event horizon","10 radii","It doesn't exist"], a:0,
+  w:"At 1.5 rs gravity bends light into (unstable) circular orbits. Light that orbited before reaching you makes the bright photon ring."},
+ {q:"5. Compared to clocks far away, clocks near a black hole run…", o:["Faster","Slower","Exactly the same","They stop completely"], a:1,
+  w:"Gravitational time dilation: 1/√(1−rs/r). The closer you hover, the slower your clock ticks compared to distant observers."},
+ {q:"6. A 10-solar-mass and a billion-solar-mass black hole look…", o:["Identical at the same distance in rs","A billion times bigger","Completely different colours","The small one is invisible"], a:0,
+  w:"Scale invariance! Physics only cares about rs. Their sizes, clock rates and lifetimes differ — the picture doesn't. Try the mass slider!"},
+];
+let quizScore = 0, quizAnswered = 0;
+function buildQuiz(){
+  quizScore = 0; quizAnswered = 0;
+  $("quizscore").textContent = "Score: 0 / "+QUIZ.length;
+  const wrap = $("quizwrap"); wrap.innerHTML = "";
+  QUIZ.forEach((item, qi)=>{
+    const card = document.createElement("div"); card.className = "qcard";
+    const qt = document.createElement("div"); qt.className = "qt"; qt.textContent = item.q;
+    card.appendChild(qt);
+    const why = document.createElement("div"); why.className = "why"; why.textContent = item.w;
+    item.o.forEach((opt, oi)=>{
+      const b = document.createElement("button"); b.className = "opt"; b.textContent = opt;
+      b.addEventListener("click", ()=>{
+        card.querySelectorAll(".opt").forEach(x=>x.disabled=true);
+        card.querySelectorAll(".opt")[item.a].classList.add("right");
+        if(oi === item.a){ quizScore++; }
+        else { b.classList.add("wrong"); }
+        quizAnswered++;
+        why.classList.add("show");
+        $("quizscore").textContent = "Score: "+quizScore+" / "+QUIZ.length +
+          (quizAnswered===QUIZ.length ? (quizScore===QUIZ.length ? " — perfect! 🌟" : quizScore>=4 ? " — stellar work! ✨" : " — review the Learn tab and retry!") : "");
+        if(quizAnswered===QUIZ.length && quizScore===QUIZ.length) toast("🌟 Perfect score! You're ready for the event horizon.");
+      });
+      card.appendChild(b);
+    });
+    card.appendChild(why);
+    wrap.appendChild(card);
+  });
+}
+buildQuiz();
+$("bQuizReset").addEventListener("click", buildQuiz);
+
+/* ═══════════════════════ 6. CLASSROOM TOUR ═══════════════════════ */
+const TOUR = [
+ {t:"Welcome, explorer! Drag to orbit, scroll to zoom. Our black hole weighs as much as Sagittarius A* — the supermassive one at the heart of our own galaxy.",
+  fn(){ setView("wide"); S.massMsun=4.3e6; $("sMass").value=6.633; updateMassUI(); }},
+ {t:"See the stars bending around the darkness? That's gravitational lensing — mass curving spacetime, and light faithfully following. Toggle Lensing off and on to compare!",
+  fn(){ setView("wide"); if(!S.lensing) $("tLens").click(); }},
+ {t:"The thin bright ring hugging the shadow is the photon sphere at 1.5 rs — light itself orbiting the hole. The dark silhouette is 2.6 rs wide: bigger than the horizon!",
+  fn(){ setView("dive"); }},
+ {t:"One side of the disk blazes while the other fades. Gas rushing toward us is Doppler-beamed brighter. Flip the Beaming chip to see a symmetric disk!",
+  fn(){ setView("edge"); if(!S.beaming) $("tBeam").click(); }},
+ {t:"The little blue probe orbits at ~30% light speed. Its clock ticks 13% slower than yours — real time dilation, drawn lensed against the stars. Behind the hole it disappears… then reappears, lensed!",
+  fn(){ setView("wide"); if(!S.probe) $("tProbe").click(); }},
+ {t:"Edge-on, like the film Interstellar: the far side of the disk is lensed above and below the hole. Class dismissed — now go explore! 🎓",
+  fn(){ setView("edge"); }},
+];
+let tourI = 0;
+function tourShow(){
+  $("tourStep").textContent = `STOP ${tourI+1} / ${TOUR.length}`;
+  $("tourText").textContent = TOUR[tourI].t;
+  TOUR[tourI].fn();
+  $("tourPrev").style.visibility = tourI===0 ? "hidden" : "visible";
+  $("tourNext").textContent = tourI===TOUR.length-1 ? "Finish ✓" : "Next →";
+}
+$("bTour").addEventListener("click", ()=>{ tourI=0; $("tour").classList.add("on"); tourShow(); });
+$("tourNext").addEventListener("click", ()=>{
+  if(tourI===TOUR.length-1){ $("tour").classList.remove("on"); toast("🎓 Tour complete — the black hole is yours to explore!"); }
+  else { tourI++; tourShow(); }
+});
+$("tourPrev").addEventListener("click", ()=>{ if(tourI>0){ tourI--; tourShow(); } });
+$("tourEnd").addEventListener("click", ()=> $("tour").classList.remove("on"));
+
+/* ═══════════════════════ 7. RENDER LOOP ═══════════════════════ */
+let renderScale = QUAL[S.quality].scale;
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio||1, 1.5);
+  const w = Math.max(2, Math.floor(innerWidth  * dpr * renderScale));
+  const h = Math.max(2, Math.floor(innerHeight * dpr * renderScale));
+  if(canvas.width!==w || canvas.height!==h){ canvas.width=w; canvas.height=h; }
+  gl.viewport(0,0,w,h);
+}
+window.addEventListener("resize", resize);
+resize();
+
+const probePos = new Float32Array(3);
+function updateProbe(){
+  const r = 6.0, om = Math.sqrt(0.5/(r*r*r));   /* Keplerian, rad per sim-time */
+  probePos[0] = r*Math.cos(S.probeAng);
+  probePos[1] = 0;
+  probePos[2] = r*Math.sin(S.probeAng);
+  probePos._om = om;
+}
+updateProbe();
+
+let lastT = performance.now(), fpsEMA = 60, fpsTimer = 0, autoDrop = false;
+function renderFrame(dt){
+  resize();
+  const c = S.cam;
+  const k = Math.min(1, dt*6);
+  c.az += (c.taz-c.az)*k; c.el += (c.tel-c.el)*k; c.dist += (c.tdist-c.dist)*k;
+  updateCameraBasis();
+
+  gl.uniform2f(U.uRes, canvas.width, canvas.height);
+  gl.uniform1f(U.uTime, S.simT);
+  gl.uniform1f(U.uTimeReal, performance.now()/1000);
+  gl.uniform3f(U.uCamPos, camPos[0], camPos[1], camPos[2]);
+  gl.uniform3f(U.uRight, cRight[0], cRight[1], cRight[2]);
+  gl.uniform3f(U.uUp, cUp[0], cUp[1], cUp[2]);
+  gl.uniform3f(U.uFwd, cFwd[0], cFwd[1], cFwd[2]);
+  gl.uniform1f(U.uTanFov, TANF);
+  gl.uniform1f(U.uLensing, S.lensing?1:0);
+  gl.uniform1f(U.uBeaming, S.beaming?1:0);
+  gl.uniform1f(U.uDiskGain, S.gain);
+  gl.uniform1f(U.uProbeOn, S.probe?1:0);
+  gl.uniform1f(U.uSteps, QUAL[S.quality].steps);
+  gl.uniform3f(U.uProbe, probePos[0], probePos[1], probePos[2]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function tick(now){
+  let dt = (now-lastT)/1000; lastT = now;
+  dt = Math.min(dt, 0.1);
+
+  if(!S.paused){
+    S.simT += dt*S.speed;
+    S.probeAng += probePos._om * dt * S.speed;
+  }
+  if(S.orbit && !dragging){ S.cam.taz += dt*0.03; }
+
+  renderFrame(dt);
+
+  /* labels */
+  labelDefs.forEach((d,i)=> projectLabel(d.p, labelNodes[i]));
+  if(S.probe) projectLabel([probePos[0],probePos[1],probePos[2]], probeLabel);
+  else probeLabel.style.opacity = 0;
+
+  /* shadow-zone teaching moment: deep zoom swallows the whole sky */
+  if(S.cam.tdist < 4.5 && !S.shadowTouched){
+    S.shadowTouched = true;
+    toast("🌑 You've crossed into the shadow zone — every light ray here ends at the hole. Zoom out (scroll) to see the photon ring again!", 5000);
+  }
+
+  /* HUD */
+  fpsEMA = fpsEMA*0.92 + (1/Math.max(dt,1e-3))*0.08;
+  fpsTimer += dt;
+  if(fpsTimer > 0.25){
+    fpsTimer = 0;
+    $("hFps").textContent = Math.round(fpsEMA);
+    const d = S.cam.dist;
+    $("hDist").textContent = d.toFixed(1)+" rs";
+    $("hDil").textContent = "×"+Math.sqrt(Math.max(0,1-1/d)).toFixed(2);
+    $("hEsc").textContent = (100*Math.sqrt(1/d)).toFixed(0)+"% c";
+  }
+
+  /* auto quality drop for weak GPUs */
+  if(!autoDrop && S.quality>0){
+    if(fpsEMA < 24){
+      autoDrop = true;
+      S.quality--; renderScale = QUAL[S.quality].scale;
+      document.querySelectorAll(".qbtn").forEach(x=>x.style.borderColor="");
+      document.querySelector(`.qbtn[data-q="${S.quality}"]`).style.borderColor = "var(--amber)";
+      resize();
+      toast("🐢 Reduced render quality to keep things smooth");
+    }
+  }
+
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(t=>{ lastT=t; requestAnimationFrame(tick); });
+
+canvas.addEventListener("webglcontextlost", e=>{
+  e.preventDefault();
+  $("errTxt").textContent = "The 3D context was lost (driver or GPU hiccup). Reload the page to continue.";
+  $("err").classList.add("on");
+});
+
+if(matchMedia("(prefers-reduced-motion: reduce)").matches){
+  S.orbit = false; $("tOrbit").setAttribute("aria-pressed","false");
+}
+toast("👋 Drag to orbit · scroll to zoom · press ? for help", 4200);
+</script>
+</body>
+</html>
