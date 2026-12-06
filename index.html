@@ -20,17 +20,15 @@
 <section aria-labelledby="gallery-title"><div class="section-head"><div><div class="eyebrow">The collection</div><h2 id="gallery-title">Launch a simulation</h2></div><p id="count">Discovering files…</p></div>
 <div class="toolbar"><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search simulations…" aria-label="Search simulations"></label><select id="versions" aria-label="Show versions"><option value="all">All versions</option><option value="latest">Latest version of each</option></select><select id="sort" aria-label="Sort simulations"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A–Z</option></select><button id="refresh" type="button">↻ Refresh</button></div>
 <div id="status" class="status" role="status" aria-live="polite">Loading the repository…</div><div id="gallery" class="grid" aria-busy="true"></div>
-<p class="note">The gallery discovers HTML files automatically from the public GitHub repository. Dates on timestamped files reflect their filenames; new files become playable once GitHub Pages has deployed them. Card artwork is illustrative.</p>
-<noscript><p>JavaScript is required for the automatic gallery. <a href="https://github.com/petermg/Qwen4-Space_Output">Browse the repository</a> or <a href="Q-Max-Solar-System-20261205-151424.html">launch the original solar system</a>.</p></noscript>
+<p class="note">The gallery discovers HTML files automatically from the public GitHub repository. Dates on timestamped files reflect their filenames; new files become playable once GitHub Pages has deployed them. The listing is refreshed on each page load or when you click Refresh; no saved file list is used. Card artwork is illustrative.</p>
+<noscript><p>JavaScript is required for the automatic gallery. <a href="https://github.com/petermg/Qwen4-Space_Output">Browse the repository</a>.</p></noscript>
 </section></main><footer><span>Q-Max Space Explorer · Created using locally running AI</span><a href="https://github.com/petermg/Qwen4-Space_Output" target="_blank" rel="noopener">Browse source on GitHub ↗</a></footer></div>
 <script>
 'use strict';
 const API='https://api.github.com/repos/petermg/Qwen4-Space_Output/git/trees/main?recursive=1';
-const CACHE='qmax-gallery-petermg-v1';
-const SEED=[{path:'Q-Max-Solar-System-20261205-151424.html',type:'blob',size:12257339}];
 const $=id=>document.getElementById(id);
 const gallery=$('gallery'),status=$('status'),search=$('search'),versions=$('versions'),sort=$('sort'),refresh=$('refresh');
-let files=[],partial=false;
+let files=[],partial=false,loadState='loading';
 function parseFile(entry){
  if(!entry||entry.type!=='blob'||typeof entry.path!=='string')return null;
  const path=entry.path,parts=path.split('/'),name=parts.at(-1);
@@ -56,6 +54,11 @@ function artFor(f){
  art.innerHTML='<svg viewBox="0 0 340 145" aria-hidden="true">'+stars+shapes[type]+'</svg>';return art;
 }
 function render(){
+ if(loadState!=='ready'){
+  $('count').textContent=loadState==='loading'?'Discovering files…':'File list unavailable';
+  gallery.replaceChildren(el('div','empty',loadState==='loading'?'Checking the current repository contents…':'Unable to verify the current files. Click Refresh to try again.'));
+  return;
+ }
  const ordered=[...files].sort(newest),latest=new Map();for(const f of ordered)if(!latest.has(f.group))latest.set(f.group,f.path);
  const q=search.value.trim().toLowerCase();let visible=files.filter(f=>(versions.value==='all'||latest.get(f.group)===f.path)&&(!q||[f.title,f.path,dateText(f)].some(v=>v.toLowerCase().includes(q))));
  visible.sort(sort.value==='old'?oldest:sort.value==='name'?(a,b)=>a.title.localeCompare(b.title)||newest(a,b):newest);
@@ -63,15 +66,20 @@ function render(){
  gallery.replaceChildren();if(!visible.length){gallery.append(el('div','empty',files.length?'No simulations match your search.':'No HTML simulations found yet.'));return;}
  for(const f of visible){const card=el('article','card'),art=artFor(f);if(latest.get(f.group)===f.path)art.append(el('span','tag','Latest version'));card.append(art);const body=el('div','cardbody');body.append(el('h3','',f.title),el('p','meta',dateText(f)+(f.size!==null?' · '+sizeText(f.size):'')),el('p','filename',f.path));const a=el('a','launch');a.href=linkFor(f.path);a.target='_blank';a.rel='noopener';a.setAttribute('aria-label','Launch '+f.title+' — '+dateText(f));a.append(el('span','','Launch simulation'),el('span','','↗'));body.append(a);card.append(body);gallery.append(card);}
 }
-function cached(){try{const c=JSON.parse(localStorage.getItem(CACHE)||'null');if(c&&Array.isArray(c.entries))return c;}catch{}return null;}
 function setStatus(message,warn=false){status.textContent=message;status.classList.toggle('warning',warn);}
 async function load(){
- refresh.disabled=true;gallery.setAttribute('aria-busy','true');setStatus('Checking GitHub for new uploads…');const cache=cached();
- if(cache)setFiles(cache.entries);else if(!files.length)setFiles(SEED);
+ if(refresh.disabled)return;
+ refresh.disabled=true;gallery.setAttribute('aria-busy','true');loadState='loading';files=[];render();setStatus('Checking GitHub for new uploads…');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try{const res=await fetch(API,{headers:{Accept:'application/vnd.github+json'},cache:'no-cache',signal:controller.signal});if(!res.ok)throw new Error('GitHub HTTP '+res.status);const data=await res.json();if(!Array.isArray(data.tree))throw new Error('Invalid repository listing');partial=Boolean(data.truncated);const entries=data.tree.filter(e=>parseFile(e));setFiles(entries);if(!partial)try{localStorage.setItem(CACHE,JSON.stringify({entries,updated:Date.now()}));}catch{}setStatus(partial?'GitHub returned a partial listing; some files may be missing.':'Repository checked just now. New uploads will appear here automatically.',partial);}
- catch(e){setStatus(cache?'GitHub is temporarily unavailable. Showing the last saved listing; use Refresh to retry.':'Could not load the live list. Showing the original solar system as a fallback; use Refresh to retry.',true);console.warn('Gallery refresh failed:',e);}
- finally{clearTimeout(timer);refresh.disabled=false;gallery.setAttribute('aria-busy','false');}
+ try{
+  const res=await fetch(API,{headers:{Accept:'application/vnd.github+json'},cache:'no-store',signal:controller.signal});
+  if(!res.ok)throw new Error('GitHub HTTP '+res.status);
+  const data=await res.json();if(!Array.isArray(data.tree))throw new Error('Invalid repository listing');
+  partial=Boolean(data.truncated);loadState='ready';setFiles(data.tree);
+  setStatus(partial?'GitHub returned a partial listing; some files may be missing.':'Repository checked just now. New uploads will appear here automatically.',partial);
+ }catch(e){
+  loadState='error';files=[];render();setStatus('Could not load the live list. No unverified file links are shown; use Refresh to retry.',true);console.warn('Gallery refresh failed:',e);
+ }finally{clearTimeout(timer);refresh.disabled=false;gallery.setAttribute('aria-busy','false');}
 }
 search.addEventListener('input',render);versions.addEventListener('change',render);sort.addEventListener('change',render);refresh.addEventListener('click',load);
 function drawStars(){const c=$('stars'),ctx=c.getContext('2d');if(!ctx)return;const dpr=Math.min(window.devicePixelRatio||1,2),w=innerWidth,h=innerHeight;c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);for(let i=0;i<130;i++){const x=((i*173.71)%997)/997*w,y=((i*79.13)%991)/991*h;ctx.globalAlpha=.15+(i%5)*.11;ctx.fillStyle='#b8d8ff';ctx.beginPath();ctx.arc(x,y,i%13===0?1.25:.65,0,Math.PI*2);ctx.fill();}}
